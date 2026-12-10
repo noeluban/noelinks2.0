@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CSHS phone alerts - check</title>
+<style>
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4faf7;color:#16342a;padding:env(safe-area-inset-top,0px) 16px 24px;line-height:1.4}
+  h1{font-size:1.2rem;margin:16px 0 4px} p.s{margin:0 0 12px;opacity:.8;font-size:.9rem}
+  button{border:0;border-radius:99px;background:#0f6a3a;color:#fff;font-weight:800;padding:13px 22px;font-size:1rem;margin:4px 0}
+  .row{background:#fff;border-radius:14px;padding:10px 12px;margin:8px 0;box-shadow:0 1px 4px rgba(0,0,0,.08);font-size:.9rem}
+  .ok{border-left:6px solid #16a34a} .bad{border-left:6px solid #dc2626} .wait{border-left:6px solid #f59e0b} .row b{display:block}
+  .hint{color:#7f1d1d;margin-top:4px} textarea{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #bbb;padding:8px;font-size:.75rem;min-height:110px;word-break:break-all}
+</style>
+</head>
+<body>
+<h1>Phone alerts — step-by-step check</h1>
+<p class="s">Tap the button. Each line shows ✅ or ❌ and what to fix. Send a screenshot of this page if something stays red.</p>
+<button id="run">▶ Run the check</button>
+<div id="out"></div>
+<div id="codeBox" style="display:none"><p><b>Your phone code</b></p><textarea id="code" readonly></textarea><button id="copy">Copy the code</button> <button id="open">Open the portal (registers this phone)</button></div>
+
+<script>
+(function () {
+  var out = document.getElementById('out');
+  function row(cls, title, hint) { var d = document.createElement('div'); d.className = 'row ' + cls; d.innerHTML = '<b>' + title + '</b>' + (hint ? '<div class="hint">' + hint + '</div>' : ''); out.appendChild(d); return d; }
+  function ok(t) { row('ok', '✅ ' + t); } function bad(t, h) { row('bad', '❌ ' + t, h); return false; }
+  function load(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = function () { rej(new Error('could not load ' + src)); }; document.head.appendChild(s); }); }
+
+  async function run() {
+    out.innerHTML = ''; document.getElementById('codeBox').style.display = 'none';
+    var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent), standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    // 1 page and browser
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost') return bad('This page is not on HTTPS', 'Phone alerts only work on an https:// address. Host the files on GitHub Pages / Netlify / Firebase Hosting.');
+    ok('The page is on HTTPS (' + location.host + ')');
+    if (isIOS && !standalone) return bad('You opened this in Safari, not from the Home Screen icon', 'On iPhone, tap Share → Add to Home Screen, then open the app from the Home Screen and run this check from there (add /check.html to the address, or tap the icon and ask the admin for a check link). iPhone needs iOS 16.4 or newer.');
+    ok(isIOS ? 'Running as a Home Screen app on iPhone' : 'Browser can run the app');
+    if (!('Notification' in window)) return bad('This browser has no notification support');
+    if (!('serviceWorker' in navigator)) return bad('This browser has no service worker support');
+    if (!('PushManager' in window)) return bad('This browser cannot receive push messages', isIOS ? 'Update to iOS 16.4 or newer and open the app from the Home Screen.' : 'Use Chrome on Android, or update the browser.');
+    ok('Notifications, service worker and push are supported');
+    // 2 config.js (always a fresh copy)
+    try { await load('config.js?t=' + Date.now()); } catch (e) { return bad('config.js could not be loaded', 'Upload config.js next to this page.'); }
+    var C = window.CSHS_CONFIG || {}, F = C.FIREBASE || {}, miss = [];
+    if (!C.APP_URL || /PASTE_/.test(C.APP_URL)) miss.push('APP_URL (your Apps Script /exec address)');
+    ['apiKey', 'authDomain', 'projectId', 'messagingSenderId', 'appId'].forEach(function (k) { if (!F[k] || /PASTE_/.test(F[k])) miss.push('FIREBASE.' + k); });
+    if (!C.VAPID_KEY || /PASTE_/.test(C.VAPID_KEY)) miss.push('VAPID_KEY (Firebase → Project settings → Cloud Messaging → Web Push certificates → Generate key pair)');
+    if (miss.length) return bad('config.js still has PASTE_… placeholders', 'Fill in: ' + miss.join('; ') + '. Then upload config.js to your host again and reload this page.');
+    ok('config.js is filled in (project: ' + F.projectId + ')');
+    if (/^[A-Za-z0-9_-]{20,}$/.test(C.VAPID_KEY) === false) bad('The VAPID key looks wrong', 'It is a long text of letters, digits, - and _ only (no spaces, no quotes inside). Copy it again from Firebase.');
+    // 3 firebase files
+    try { await load('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js'); await load('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js'); } catch (e) { return bad('The Firebase scripts could not be loaded', 'Check the phone has internet and that gstatic.com is not blocked: ' + e.message); }
+    ok('Firebase scripts loaded');
+    // 4 permission (needs the tap that started this check)
+    var perm = Notification.permission;
+    if (perm === 'default') perm = await Notification.requestPermission();
+    if (perm !== 'granted') return bad('Notifications are ' + perm, 'Allow them: iPhone Settings → Notifications → CSHS Portal → Allow Notifications (or delete the app, add it again and tap Allow).');
+    ok('Notification permission granted');
+    // 5 service worker
+    var reg; try { reg = await navigator.serviceWorker.register('./sw.js'); await navigator.serviceWorker.ready; } catch (e) { return bad('The service worker could not start', 'sw.js must be uploaded in the same folder as index.html. ' + e.message); }
+    ok('Service worker is running');
+    // 6 the code
+    try {
+      if (!firebase.apps.length) firebase.initializeApp(F);
+      var token = await firebase.messaging().getToken({ vapidKey: C.VAPID_KEY, serviceWorkerRegistration: reg });
+      if (!token) return bad('Firebase returned no code');
+      try { localStorage.setItem('cshs_fcm', token); } catch (e) {}
+      ok('Phone code created (' + token.length + ' characters) and saved on this phone');
+      document.getElementById('code').value = token; document.getElementById('codeBox').style.display = 'block';
+      row('wait', 'Next', 'Tap “Open the portal”, log in once — this phone then appears in the portal under Phone Alerts & Alarm → Registered phones.');
+    } catch (e) {
+      var m = String(e && (e.code || e.message) || e), hint = 'Send a screenshot of this line.';
+      if (/token-subscribe-failed|API key|blocked|403|PERMISSION_DENIED/i.test(m)) hint = 'In Google Cloud Console (same project): APIs & Services → enable “Firebase Cloud Messaging API” and “FCM Registration API”. If your API key has restrictions, allow this website’s address (or remove the restriction).';
+      else if (/vapid|applicationServerKey|invalid-vapid/i.test(m)) hint = 'The Web Push key (VAPID_KEY) is wrong. Generate/copy it again in Firebase → Project settings → Cloud Messaging → Web Push certificates.';
+      else if (/permission-blocked/i.test(m)) hint = 'Notifications are blocked for this app. Allow them in the phone settings.';
+      else if (/failed-service-worker-registration|sw\.js/i.test(m)) hint = 'sw.js is missing or not in the same folder as this page.';
+      else if (/invalid-argument|API_KEY_INVALID|Missing App configuration/i.test(m)) hint = 'One of the FIREBASE values in config.js is wrong (copy all five again from Firebase → Project settings → Your apps).';
+      return bad('Could not create the phone code: ' + m, hint);
+    }
+  }
+  document.getElementById('run').onclick = run;
+  document.getElementById('copy').onclick = function () { var t = document.getElementById('code'); t.select(); try { document.execCommand('copy'); } catch (e) {} if (navigator.clipboard) navigator.clipboard.writeText(t.value).catch(function () {}); this.textContent = 'Copied ✓'; };
+  document.getElementById('open').onclick = function () { var C = window.CSHS_CONFIG; var t = document.getElementById('code').value; location.replace(C.APP_URL + (C.APP_URL.indexOf('?') > -1 ? '&' : '?') + 'fcm=' + encodeURIComponent(t)); };
+})();
+</script>
+</body>
+</html>

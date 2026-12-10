@@ -27,13 +27,14 @@
 </head>
 <body>
 <div class="box">
-  <img class="logo" src="icons/icon-192.png" alt="">
+  <img class="logo" src="icons/icon-192.png" alt="" onerror="this.style.display='none'">
   <h1>CSHS Portal</h1>
   <p id="msg">Starting…</p>
   <div id="actions">
     <button id="enable" style="display:none">🔔 Turn on phone alerts</button>
     <button id="go" style="display:none">Open the portal</button>
     <a class="sub" id="skip" href="#" style="display:none">Continue without phone alerts</a>
+    <a class="sub" href="check.html">Problem? Run the step-by-step check</a>
   </div>
   <div id="codeBox" style="display:none;text-align:left;margin-top:14px">
     <p><b>Your phone code</b> — copy it and give it to the administrator, or paste it in the portal (Safety button → Phone alerts).</p>
@@ -43,18 +44,31 @@
 </div>
 <div id="ring"><b id="ringTitle"></b><div id="ringBody" style="opacity:.85;margin-top:4px"></div><div class="row"><button class="ok" id="ringOk">Answer</button><button class="no" id="ringNo">Dismiss</button></div></div>
 
-<script src="config.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 <script>
+// Never wait on anything: errors and slow downloads are shown on the page instead of leaving it on "Starting…".
 (function () {
-  var C = window.CSHS_CONFIG || {}, $ = function (id) { return document.getElementById(id); }, qs = new URLSearchParams(location.search);
+  var $ = function (id) { return document.getElementById(id); };
+  function say(t) { var m = $('msg'); if (m) m.textContent = t; }
+  window.onerror = function (msg, src, line) { say('Page error: ' + msg + ' (line ' + line + '). Open check.html on this site for a step-by-step test.'); };
+  var started = false;
+  setTimeout(function () { if (!started) { say('This is taking long. Check the internet connection, then open check.html on this site for a step-by-step test.'); $('skip').style.display = 'block'; } }, 7000);
+  function loadScript(src, ms) {
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script'), t = setTimeout(function () { rej(new Error('timed out loading ' + src.split('?')[0])); }, ms || 12000);
+      s.onload = function () { clearTimeout(t); res(); }; s.onerror = function () { clearTimeout(t); rej(new Error('could not load ' + src.split('?')[0])); };
+      s.src = src; document.head.appendChild(s);
+    });
+  }
+  // always a fresh config.js (phones keep old copies)
+  loadScript('config.js?t=' + Date.now(), 8000).then(function () { started = true; start(); }, function (e) { started = true; say('config.js could not be loaded (' + e.message + '). Upload config.js next to index.html.'); });
+
+function start() {
+  var C = window.CSHS_CONFIG || {}, qs = new URLSearchParams(location.search);
   var configured = C.APP_URL && !/PASTE_/.test(C.APP_URL);
   var fbConfigured = C.FIREBASE && !/PASTE_/.test(C.FIREBASE.apiKey || 'PASTE_') && C.VAPID_KEY && !/PASTE_/.test(C.VAPID_KEY);
   var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent), standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
   var token = null; try { token = localStorage.getItem('cshs_fcm'); } catch (e) {}
   var open = qs.get('open') || '', showCode = qs.get('code') === '1';
-  function say(t) { $('msg').textContent = t; }
 
   // The portal opens in THIS window (not in a frame): the portal moves between its own pages by itself, which a frame would break.
   function appUrl() {
@@ -91,14 +105,16 @@
       }
       var perm = await Notification.requestPermission();
       if (perm !== 'granted') { say('Alerts are blocked. Allow notifications for this app in your phone settings.'); return; }
+      say('Preparing phone alerts…');
       var reg = await navigator.serviceWorker.register('./sw.js'); await navigator.serviceWorker.ready;
+      if (!window.firebase) { await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js', 15000); await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js', 15000); }
       if (!firebase.apps.length) firebase.initializeApp(C.FIREBASE);
       token = await firebase.messaging().getToken({ vapidKey: C.VAPID_KEY, serviceWorkerRegistration: reg });
       if (!token) throw new Error('no device token');
       try { localStorage.setItem('cshs_fcm', token); } catch (e) {}
       say('Phone alerts are ON ✓ Opening the portal… Log in once and this phone is registered.');
       if (showCode) { $('code').value = token; $('codeBox').style.display = 'block'; } else setTimeout(openPortal, 1200);
-    } catch (e) { say('Could not turn on alerts: ' + (e && e.message || e)); }
+    } catch (e) { say('Could not turn on alerts: ' + (e && (e.code || e.message) || e) + ' — open check.html on this site for a step-by-step test.'); }
   }
 
   // ----- start
@@ -118,6 +134,7 @@
     say(isIOS && !standalone ? 'Add this page to your Home Screen (Share → Add to Home Screen), open it from there, then turn on phone alerts.' : 'Turn on phone alerts to get calls, messages and alarms on this phone.');
     $('enable').style.display = ''; $('skip').style.display = 'block';
   }
+}
 })();
 </script>
 </body>

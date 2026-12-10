@@ -36,6 +36,13 @@ Edit **config.js** first: paste the web app URL (ends in `/exec`), the Firebase 
 4. Log in to the portal as usual. The phone now appears under **Phone Alerts & Alarm → Registered phones**.
 5. Test: **Send a test to my phone**, then lock the phone. For an alarm use **Send alarm now**.
 
+## If no phone code is created (troubleshooting)
+Open the app from the Home Screen, tap **Problem? Run the step-by-step check** (or open `check.html` on your site) and press **Run the check**.
+Every line shows ✅ or ❌ with what to fix: HTTPS, Home Screen install (iPhone), the filled-in `config.js`, the Firebase scripts, notification permission,
+the service worker, and the final phone-code step. Most common causes: `config.js` still has the `PASTE_…` text; the app was opened in Safari instead of from the
+Home Screen icon (iPhone); the **Firebase Cloud Messaging API** / **FCM Registration API** is not enabled in Google Cloud for the project; the Web Push key was copied wrongly.
+The page also shows the phone code with a **Copy** button, so the Admin can add the phone by hand (Phone Alerts & Alarm → Add a phone by hand).
+
 ## Tips
 * Android: Settings → Apps → CSHS Portal → Notifications → set to **Urgent / make sound and pop on screen**; turn off battery optimisation for the app.
 * Do not use "Do Not Disturb" if alarms must be heard.
