@@ -3,7 +3,7 @@
 // ============================================================================
 window.CSHS_CONFIG = {
   // 1) The Web app URL of your Apps Script deployment (Deploy > Manage deployments > Web app URL, ends with /exec)
-  APP_URL: 'https://script.google.com/macros/s/AKfycbwBrbFPNMRoQQAnTReSCqoyZxYO-x_LHNh5dvAIdIE8Fd3GTcH89N0XHHco-MdGMXuR5Q/exec',
+  APP_URL: 'https://script.google.com/macros/s/AKfycbz_1SFW7EH2FA6VuXeMrNr4Bp3psVlWqrKFfjaVYUm9OxcnLztTel1bR6Cc0Qk7FV_p4A/exec',
 
   // 2) Firebase project settings: Project settings > General > Your apps > Web app > Config
   FIREBASE: {
