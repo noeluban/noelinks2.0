@@ -95,6 +95,21 @@ function start() {
   });
 
   // ----- turn phone alerts on (needs a tap)
+  // Wait for the service worker to be ACTIVE, but never hang: report a clear reason instead.
+  function swReady(reg, ms) {
+    return new Promise(function (res, rej) {
+      var done = false, t = setTimeout(function () { if (!done) rej(new Error('The service worker did not start. Upload the WHOLE pwa folder to your site (sw.js, offline.html, manifest.webmanifest and the icons folder), then delete the app from the Home Screen and add it again.')); }, ms || 12000);
+      function fin(ok, err) { if (done) return; done = true; clearTimeout(t); ok ? res(reg) : rej(err); }
+      if (reg.active) return fin(true);
+      var sw = reg.installing || reg.waiting;
+      if (!sw) return;
+      sw.addEventListener('statechange', function () {
+        if (sw.state === 'redundant') fin(false, new Error('The service worker failed to install - a file it needs is missing on your site (icons/…, offline.html or manifest.webmanifest). Upload the whole pwa folder.'));
+        else if (reg.active || sw.state === 'activated') fin(true);
+      });
+    });
+  }
+
   async function enableAlerts() {
     try {
       if (!('Notification' in window) || !('serviceWorker' in navigator)) { say('This browser cannot show phone alerts.'); return; }
@@ -106,7 +121,7 @@ function start() {
       var perm = await Notification.requestPermission();
       if (perm !== 'granted') { say('Alerts are blocked. Allow notifications for this app in your phone settings.'); return; }
       say('Preparing phone alerts…');
-      var reg = await navigator.serviceWorker.register('./sw.js'); await navigator.serviceWorker.ready;
+      var reg = await swReady(await navigator.serviceWorker.register('./sw.js'), 12000);
       if (!window.firebase) { await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js', 15000); await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js', 15000); }
       if (!firebase.apps.length) firebase.initializeApp(C.FIREBASE);
       token = await firebase.messaging().getToken({ vapidKey: C.VAPID_KEY, serviceWorkerRegistration: reg });

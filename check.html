@@ -27,6 +27,21 @@
   function ok(t) { row('ok', '✅ ' + t); } function bad(t, h) { row('bad', '❌ ' + t, h); return false; }
   function load(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = function () { rej(new Error('could not load ' + src)); }; document.head.appendChild(s); }); }
 
+  // Wait for the service worker to be ACTIVE, but never hang: report a clear reason instead.
+  function swReady(reg, ms) {
+    return new Promise(function (res, rej) {
+      var done = false, t = setTimeout(function () { if (!done) rej(new Error('The service worker did not start. Upload the WHOLE pwa folder to your site (sw.js, offline.html, manifest.webmanifest and the icons folder), then delete the app from the Home Screen and add it again.')); }, ms || 12000);
+      function fin(ok, err) { if (done) return; done = true; clearTimeout(t); ok ? res(reg) : rej(err); }
+      if (reg.active) return fin(true);
+      var sw = reg.installing || reg.waiting;
+      if (!sw) return;
+      sw.addEventListener('statechange', function () {
+        if (sw.state === 'redundant') fin(false, new Error('The service worker failed to install - a file it needs is missing on your site (icons/…, offline.html or manifest.webmanifest). Upload the whole pwa folder.'));
+        else if (reg.active || sw.state === 'activated') fin(true);
+      });
+    });
+  }
+
   async function run() {
     out.innerHTML = ''; document.getElementById('codeBox').style.display = 'none';
     var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent), standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
@@ -57,7 +72,7 @@
     if (perm !== 'granted') return bad('Notifications are ' + perm, 'Allow them: iPhone Settings → Notifications → CSHS Portal → Allow Notifications (or delete the app, add it again and tap Allow).');
     ok('Notification permission granted');
     // 5 service worker
-    var reg; try { reg = await navigator.serviceWorker.register('./sw.js'); await navigator.serviceWorker.ready; } catch (e) { return bad('The service worker could not start', 'sw.js must be uploaded in the same folder as index.html. ' + e.message); }
+    var reg; try { reg = await swReady(await navigator.serviceWorker.register('./sw.js'), 12000); } catch (e) { return bad('The service worker could not start', e.message + ' (sw.js must be in the same folder as index.html.)'); }
     ok('Service worker is running');
     // 6 the code
     try {
